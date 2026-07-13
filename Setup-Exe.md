@@ -1,7 +1,7 @@
 # setup.exe
 
 embala's `setup` backend produces a graphical Windows installer — a wizard with
-welcome, mode, license, components, directory, progress, and finish pages. The
+mode, welcome, license, directory, components, progress, and finish pages. The
 honest part up front: **`embala build` never compiles anything to make it.**
 embala ships a prebuilt installer runtime (the "stub") and, at build time, only
 appends your payload, scripts, and metadata to it as bytes. The same config
@@ -18,17 +18,27 @@ Installer alternative see [[MSI]]. New to embala? Start at [[Getting-Started]].
 ## What you get
 
 A single `<name>-<version>-<arch>-setup.exe`. Double-clicked, it runs the wizard.
-Run from a shell with `/S`, it installs headless. The pages it can show:
+Run from a shell with `/S`, it installs headless. The pages it can show, in
+wizard order:
 
 | Page | Shown when | Does |
 |---|---|---|
-| welcome | always | intro screen |
 | mode | `install-mode = user-choice` | user picks per-user vs per-machine |
+| welcome | always | intro screen |
 | license | a `license` file is set | shows the text; **must be accepted** to proceed |
-| components | `components` are declared | user selects optional component sets |
 | directory | always | pick the install directory |
+| components | `components` are declared | user selects optional component sets |
 | progress | always (implicit) | live progress as files land |
 | finish | always | optionally run the app, offers links |
+
+A fixture installer (per-user, license + one optional component) captured on
+Windows 11:
+
+| | |
+|---|---|
+| ![Welcome page](images/setup-welcome.png) | ![License page](images/setup-license.png) |
+| ![Directory page](images/setup-directory.png) | ![Components page](images/setup-components.png) |
+| ![Progress page](images/setup-progress.png) | ![Finish page](images/setup-finish.png) |
 
 The installer's own window carries a **generic embala icon** (see
 [Limitations](#limitations)). The *installed app's* icon — on its shortcuts and

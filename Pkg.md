@@ -29,6 +29,10 @@ Two ways to install:
 `-target /` installs into the local system domain (the default), which is why
 it needs `sudo`.
 
+The standard Installer wizard, opened on macOS 26:
+
+![Installer.app showing the package](images/pkg-installer.png)
+
 ## Payload facts
 
 Every file in the archive is normalized the same way, regardless of the machine

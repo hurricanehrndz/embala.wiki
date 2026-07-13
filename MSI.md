@@ -28,6 +28,11 @@ produces:
 The install is per-machine (`ALLUSERS=1`), so it writes to Program Files and
 requires elevation, exactly like any other system-wide MSI.
 
+This is the entire install-time UI — msiexec's basic progress dialog, captured
+on Windows 11 (there is no wizard; that's [[Setup-Exe]]'s job):
+
+![msiexec basic progress dialog](images/msi-progress.png)
+
 ## Config
 
 Add an `[msi]` section to `embala.toml`. Three fields, all required:
