@@ -133,7 +133,7 @@ Notes on the shared metadata:
   that sugar.
 - `[nupkg] style = "embedded"` ships the payload inside the package. The
   alternative, `style = "download"`, requires `url` and `checksum` instead and
-  is covered on the Nupkg page.
+  is covered on the [[Nupkg]] page.
 
 Every field and its default is enumerated in [[Configuration-Reference]].
 
@@ -198,8 +198,8 @@ Windows.
 
 ## Where next
 
-- **Per-format guides** — MSI, Setup-Exe, App-Bundle, Pkg, and Nupkg each get
-  their own page covering the format-specific fields, layout, and caveats.
+- **Per-format guides** — [[MSI]], [[Setup-Exe]], [[App-Bundle]], [[Pkg]], and
+  [[Nupkg]] each cover the format-specific fields, layout, and caveats.
 - [[Configuration-Reference]] — every `embala.toml` field, its type, default,
   and validation rule, in one place.
 - [[Code-Signing]] — the optional `[sign]` section, what signing actually

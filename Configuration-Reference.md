@@ -168,7 +168,7 @@ selected.
 | `location` | `start-menu` \| `desktop` | default `start-menu` | Where the shortcut is created. |
 
 Raw script authoring (the `script` / `uninstall-script` API) is out of scope
-for this page; it is covered in the Lua scripting guide.
+for this page; it is covered in [[Lua-Scripting]].
 
 ## `[sign]`
 
