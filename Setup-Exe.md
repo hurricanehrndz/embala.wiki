@@ -181,7 +181,7 @@ API. For full control — conditional logic, custom pages, running commands duri
 install — you can supply a raw Lua script instead via `script` (and
 `uninstall-script`). The declarative fields lower to exactly this API, so there
 are no parallel engines; the raw script is the same substrate with the training
-wheels off. See the Lua scripting reference for the API surface and page kinds.
+wheels off. See [[Lua-Scripting]] for the API surface and page kinds.
 
 ## Limitations
 
