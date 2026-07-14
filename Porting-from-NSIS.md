@@ -2,11 +2,11 @@
 
 If you already ship a Windows installer written in NSIS, this page maps the
 constructs you use onto embala's [[Setup-Exe]] backend and its
-[[Lua-Scripting|embala.* API]]. The worked example throughout is
-[netbird](https://github.com/netbirdio/netbird)'s `installer.nsis` — a real,
-non-trivial MUI2 script with a WebView2 dependency, previous-install detection,
-a machine-wide PATH edit, a Windows service, and an opt-in "delete all app data"
-uninstall checkbox.
+[[Lua-Scripting|embala.* API]]. The worked example throughout is a fictional
+but representative VPN client — "Acme VPN" — whose `installer.nsis` has the
+shape of a typical non-trivial MUI2 script: a WebView2 dependency,
+previous-install detection, a machine-wide PATH edit, a Windows service, and an
+opt-in "delete all app data" uninstall checkbox.
 
 The honest framing up front: **most of an NSIS script is the 80% embala already
 does declaratively.** The MUI pages, the uninstaller, the ARP entry, the
@@ -35,36 +35,36 @@ for the parts that don't map.
 | `un.DeleteDataPage` custom nsDialogs checkbox | `[setup].uninstall-options = [{ id, label, default? }]` + `embala.ui.selected(id)` in `uninstall.lua`. |
 | `MessageBox`, `${If}`, `LogicLib`, `StrCpy` | Plain Lua — `if`, string ops, `embala.log`. |
 
-netbird declares this much with **no install script at all**:
+Acme VPN declares this much with **no install script at all**:
 
 ```toml
 [package]
-name = "netbird"
-display-name = "Netbird"
+name = "acme-vpn"
+display-name = "Acme VPN"
 version = "0.70.1"
-identifier = "io.netbird.client"
-publisher = "Netbird Authors"
+identifier = "com.example.acmevpn"
+publisher = "Acme Inc."
 description = "Connect your devices into a secure WireGuard-based overlay network."
-copyright = "Netbird Authors, 2022"
+copyright = "Acme Inc., 2022"
 
 [setup]
 arch = "x86_64"
 install-mode = "per-machine"
-main-executable = "netbird-ui.exe"
+main-executable = "acme-vpn-ui.exe"
 icon = "ui/build/windows/icon.ico"
 banner = "ui/build/banner.bmp"
 license = "LICENSE"
 files = [
-  { src = "dist/netbird_windows_amd64/netbird.exe", dest = "netbird.exe" },
-  { src = "dist/netbird_windows_amd64/netbird-ui.exe", dest = "netbird-ui.exe" },
-  { src = "dist/netbird_windows_amd64/wintun.dll", dest = "wintun.dll" },
+  { src = "dist/windows_amd64/acme-vpn.exe", dest = "acme-vpn.exe" },
+  { src = "dist/windows_amd64/acme-vpn-ui.exe", dest = "acme-vpn-ui.exe" },
+  { src = "dist/windows_amd64/wintun.dll", dest = "wintun.dll" },
 ]
 shortcuts = [
-  { name = "Netbird", target = "netbird-ui.exe", location = "start-menu" },
-  { name = "Netbird", target = "netbird-ui.exe", location = "desktop" },
+  { name = "Acme VPN", target = "acme-vpn-ui.exe", location = "start-menu" },
+  { name = "Acme VPN", target = "acme-vpn-ui.exe", location = "desktop" },
 ]
 uninstall-options = [
-  { id = "purge-data", label = "Delete all Netbird configuration and state data", default = false },
+  { id = "purge-data", label = "Delete all Acme VPN configuration and state data", default = false },
 ]
 script = "install.lua"
 uninstall-script = "uninstall.lua"
@@ -72,7 +72,7 @@ uninstall-script = "uninstall.lua"
 
 The `script`/`uninstall-script` escape hatches carry the conditional logic
 below. (A raw `script` can't be combined with `main-executable`, `shortcuts`, or
-`components` — netbird would fold those shortcuts into `install.lua` instead. The
+`components` — Acme VPN would fold those shortcuts into `install.lua` instead. The
 `uninstall-options` are allowed alongside a raw script; they concern uninstall,
 not install lowering.)
 
@@ -132,15 +132,15 @@ embala's `UninstallString` is a plain quoted path to `uninstall.exe`, so you rea
 it, strip the quotes, and `exec` it with `/S`:
 
 ```lua
--- install.lua — remove any previously installed Netbird first.
+-- install.lua — remove any previously installed Acme VPN first.
 local prev = embala.registry.get{
   hive = "HKLM",
-  key = [[Software\Microsoft\Windows\CurrentVersion\Uninstall\io.netbird.client]],
+  key = [[Software\Microsoft\Windows\CurrentVersion\Uninstall\com.example.acmevpn]],
   name = "UninstallString",
 }
 if prev then
   local exe = prev:match('^"(.-)"') or prev  -- drop surrounding quotes if present
-  embala.log("Removing the previous Netbird install")
+  embala.log("Removing the previous Acme VPN install")
   -- /S runs the uninstaller headless; it applies the option defaults.
   embala.exec{ cmd = exe, args = { "/S" }, wait = true }
 end
@@ -148,23 +148,23 @@ end
 
 The ARP key is `…\Uninstall\<identifier>` — embala registers under
 `[package].identifier`, not the display name, so the key is
-`io.netbird.client` here rather than NSIS's `$(^NAME)`.
+`com.example.acmevpn` here rather than NSIS's `$(^NAME)`.
 
 ## Idiom 3 — the delete-data uninstall option
 
-netbird's `un.DeleteDataPage` is a custom nsDialogs page with one checkbox that
-gates an `RMDir /r` of the data directory. In embala that checkbox is a declared
-`uninstall-option` (shown in the [confirm dialog](Setup-Exe#uninstall)) and the
-teardown reads it:
+Acme VPN's `un.DeleteDataPage` is a custom nsDialogs page with one checkbox
+that gates an `RMDir /r` of the data directory. In embala that checkbox is a
+declared `uninstall-option` (shown in the
+[confirm dialog](Setup-Exe#uninstall)) and the teardown reads it:
 
 ```lua
 -- uninstall.lua — additive teardown; the engine still replays install.log after.
-embala.exec{ cmd = embala.install_dir .. "\\netbird.exe", args = { "service", "stop" }, wait = true }
-embala.exec{ cmd = embala.install_dir .. "\\netbird.exe", args = { "service", "uninstall" }, wait = true }
+embala.exec{ cmd = embala.install_dir .. "\\acme-vpn.exe", args = { "service", "stop" }, wait = true }
+embala.exec{ cmd = embala.install_dir .. "\\acme-vpn.exe", args = { "service", "uninstall" }, wait = true }
 
 if embala.ui.selected("purge-data") then
-  embala.log("Deleting all Netbird data")
-  embala.fs.remove_tree("C:\\ProgramData\\Netbird")
+  embala.log("Deleting all Acme VPN data")
+  embala.fs.remove_tree("C:\\ProgramData\\AcmeVPN")
 end
 ```
 

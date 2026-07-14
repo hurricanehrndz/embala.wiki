@@ -206,8 +206,8 @@ exit code. A per-user uninstall runs in-process with no UAC.
 ### Uninstall options
 
 `[setup].uninstall-options = [{ id, label, default? }]` declares the checkboxes
-the confirm dialog shows — netbird's "delete all app data" toggle is the
-canonical case. They travel to the uninstaller through the `manifest.json`
+the confirm dialog shows — a "delete all app data" toggle is the canonical
+case. They travel to the uninstaller through the `manifest.json`
 sidecar and are readable from `uninstall.lua` with `embala.ui.selected(id)`.
 They work with both the declarative and the raw-`script` config (they concern
 uninstall, not install lowering). See [[Configuration-Reference]] for the field

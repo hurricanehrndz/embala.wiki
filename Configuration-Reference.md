@@ -176,8 +176,8 @@ selected.
 
 ### `[[setup.uninstall-options]]`
 
-A checkbox shown in the uninstaller's confirm dialog (netbird's "delete all app
-data" toggle is the canonical case). The uninstall script reads the result with
+A checkbox shown in the uninstaller's confirm dialog (a "delete all app data"
+toggle is the canonical case). The uninstall script reads the result with
 `embala.ui.selected(id)`; see [[Lua-Scripting]] and the uninstall flow in
 [[Setup-Exe]].
 
