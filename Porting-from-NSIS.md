@@ -76,6 +76,17 @@ below. (A raw `script` can't be combined with `main-executable`, `shortcuts`, or
 `uninstall-options` are allowed alongside a raw script; they concern uninstall,
 not install lowering.)
 
+The three branding constructs — `icon` (`MUI_ICON`), `banner`
+(`MUI_WELCOMEFINISHPAGE_BITMAP`), and the automatic VERSIONINFO
+(`VIProductVersion` / `VIAddVersionKey`) — are declared, never scripted. Here is
+what those fields render to: the wizard welcome page carries the banner and
+title-bar icon, and `setup.exe`'s Details tab carries the VERSIONINFO built
+straight from `[package]`:
+
+| | |
+|---|---|
+| ![Acme VPN wizard welcome page: gradient banner in the left column, branded title-bar icon](images/acme-setup-welcome.png) | ![setup.exe Properties → Details: ProductName "Acme VPN", FileVersion 0.70.1.0, Copyright "Acme Inc., 2022"](images/acme-properties-details.png) |
+
 ## Idiom 1 — WebView2 presence check
 
 NSIS probes two registry markers, and only downloads + silently installs the
@@ -155,7 +166,12 @@ The ARP key is `…\Uninstall\<identifier>` — embala registers under
 Acme VPN's `un.DeleteDataPage` is a custom nsDialogs page with one checkbox
 that gates an `RMDir /r` of the data directory. In embala that checkbox is a
 declared `uninstall-option` (shown in the
-[confirm dialog](Setup-Exe#uninstall)) and the teardown reads it:
+[confirm dialog](Setup-Exe#uninstall)) — the whole `un.DeleteDataPage` collapses
+to that one checkbox on the generated confirm dialog:
+
+![Acme VPN uninstall confirm dialog: branded icon and the "Delete all Acme VPN configuration and state data" checkbox](images/acme-uninstall-confirm.png)
+
+The teardown reads it:
 
 ```lua
 -- uninstall.lua — additive teardown; the engine still replays install.log after.
