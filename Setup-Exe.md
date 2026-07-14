@@ -40,10 +40,10 @@ Windows 11:
 | ![Directory page](images/setup-directory.png) | ![Components page](images/setup-components.png) |
 | ![Progress page](images/setup-progress.png) | ![Finish page](images/setup-finish.png) |
 
-The installer's own window carries a **generic embala icon** (see
-[Limitations](#limitations)). The *installed app's* icon — on its shortcuts and
-in Add/Remove Programs — comes from your `main-executable`, so it is
-per-package.
+The installer's own window, `setup.exe`'s Explorer icon, and its version
+metadata are **per-package** — see [Branding](#branding). The *installed app's*
+icon — on its shortcuts and in Add/Remove Programs — comes from your
+`main-executable`, independently of the installer's own icon.
 
 ## Install modes
 
@@ -87,6 +87,7 @@ would install to the wrong hive.
 | `/D=<dir>` | Override the install directory **and lock it** — the directory page cannot re-point it |
 | `/mode=per-user` \| `/mode=per-machine` | Override the packaged default mode |
 | `/components=<ids>` | Comma-separated component ids to install (only meaningful when a components page exists) |
+| `/options=<ids>` | **Uninstall-time only** (`uninstall.exe`): comma-separated uninstall-option ids to pre-select, skipping the confirm dialog. Parsed but ignored by `setup.exe` at install time |
 
 Notes:
 
@@ -98,6 +99,10 @@ Notes:
 - **`/components=`** splits on commas and ignores empty entries; it selects the
   component set for a components-bearing installer. It has no effect on an
   installer that declares no components.
+- **`/options=`** is the uninstaller's counterpart to `/components=` — it names
+  which [uninstall options](#uninstall) to apply, splits on commas, and ignores
+  ids that weren't declared. It is accepted on `setup.exe` too (so the flag
+  never errors) but has no effect at install time.
 
 Example — a silent per-machine install to a fixed directory:
 
@@ -172,12 +177,43 @@ Every install writes an uninstaller into the install directory:
 
 `uninstall.exe` is registered in Add/Remove Programs. Running it:
 
-1. Runs the optional `uninstall.lua` first (best-effort custom teardown), then
-2. **Replays `install.log` in strict LIFO order** through the shared reversal
+1. **Interactively (no `/S`), shows one confirm dialog before anything mutates.**
+   Its title is `Uninstall <display-name>`, its body names the install directory
+   (`This will remove <display-name> from: <dir>`), and it renders one checkbox
+   per declared [uninstall option](#uninstall-options) (pre-ticked per each
+   option's `default`), with **Uninstall** and **Cancel** buttons. Cancel — the
+   button, the window's [X], or Esc — exits nonzero with **nothing removed**.
+2. Runs the optional `uninstall.lua` (best-effort custom teardown), which can
+   read the confirmed option choices via `embala.ui.selected(id)` (see
+   [[Lua-Scripting]]), then
+3. **Replays `install.log` in strict LIFO order** through the shared reversal
    engine — the last thing installed is the first thing removed. This removes
    files, shortcuts, registry and environment writes, empty directories, and the
    ARP entry, idempotently.
-3. Self-deletes `uninstall.exe` and the install directory.
+4. Self-deletes `uninstall.exe` and the install directory.
+
+**`/S` skips the dialog** and runs headless — options resolve from `/options=`
+if given, otherwise from the declared defaults. Selection precedence, highest
+first: `/options=id1,id2` (unknown ids ignored) > confirm-dialog ticks >
+declared defaults.
+
+**Per-machine uninstalls elevate.** If the install resolved to `per-machine` and
+`uninstall.exe` isn't already elevated, it shows the confirm dialog first, then
+relaunches itself elevated (via UAC) with `/S /options=<selected>` so the
+elevated child neither re-prompts nor re-shows the dialog, and propagates its
+exit code. A per-user uninstall runs in-process with no UAC.
+
+### Uninstall options
+
+`[setup].uninstall-options = [{ id, label, default? }]` declares the checkboxes
+the confirm dialog shows — netbird's "delete all app data" toggle is the
+canonical case. They travel to the uninstaller through the `manifest.json`
+sidecar and are readable from `uninstall.lua` with `embala.ui.selected(id)`.
+They work with both the declarative and the raw-`script` config (they concern
+uninstall, not install lowering). See [[Configuration-Reference]] for the field
+rules and [[Lua-Scripting]] for reading them. A missing or unparseable
+`manifest.json` degrades to a confirm dialog with no checkboxes — the confirm
+still shows.
 
 **User data is preserved.** Directory removal only removes *empty* directories,
 so anything your app or user created inside the install tree after install (logs,
@@ -193,14 +229,33 @@ install — you can supply a raw Lua script instead via `script` (and
 are no parallel engines; the raw script is the same substrate with the training
 wheels off. See [[Lua-Scripting]] for the API surface and page kinds.
 
+## Branding
+
+`setup.exe` is branded per-package. At `embala build` time — before the overlay
+is appended — embala patches the prebuilt stub's PE resources, the same way NSIS
+brands its own stub (never compiling anything, and the build stays
+byte-reproducible):
+
+| Source | Patches | Shows up as |
+|---|---|---|
+| `[setup].icon` (else `[package].icon`) | the stub's main icon (PNG or ICO) | `setup.exe`'s Explorer icon, the wizard title bar/taskbar, and the uninstall confirm window |
+| `[setup].banner` | a named bitmap resource (BMP, validated `BM` at config load) | the left column of the wizard's welcome and finish pages (164×314 logical px, DPI-scaled); pages lay their text beside it |
+| `[package]` metadata | a VERSIONINFO resource (**always** written) | Explorer → Properties → Details: ProductName, CompanyName, FileDescription, and File/Product version |
+
+VERSIONINFO's numeric `FileVersion`/`ProductVersion` is derived from the leading
+`major[.minor[.patch]]` digits of `[package].version` (a fourth component is
+always `0`; an unparseable component collapses to `0`); the string fields carry
+the full version string plus `LegalCopyright` when `[package].copyright` is set.
+
+`uninstall.exe` is a prefix copy of the running stub, so it **inherits the same
+icon and version info** with no extra work. If no `banner` is set, the wizard
+renders exactly its unbranded layout — no empty gap. The signing implications
+(sign the *patched* stub, not the bare one) are in [[Code-Signing]].
+
 ## Limitations
 
 These are scope decisions, not defects:
 
-- **The installer icon is a generic embala icon**, baked into the stub at
-  stub-build time. It is not per-package configurable (that would require editing
-  PE resources on the overlaid stub). Your *app's* icon — shortcuts and the ARP
-  `DisplayIcon` — is per-package and comes from `main-executable`.
 - **DPI changes mid-session are not re-scaled.** The wizard picks up the display
   scaling at launch; moving the window to a monitor with a different DPI during
   the install will not re-lay-out the pages.

@@ -117,6 +117,40 @@ Snapshotted plain values and pure functions — reading them mutates nothing.
 `src` arguments resolve relative to `payload_dir`; `dest` arguments resolve
 relative to `install_dir` (an absolute `dest` is used as-is).
 
+### Reading the registry — `embala.registry.get`
+
+A live registry read. Unlike the snapshotted context values above it hits the
+registry each call, but it is still a **read**: not journaled, not reversed, and
+**not gated** by the wizard — so it works *before* any page renders, which is
+exactly when you need it (WebView2 presence checks, previous-install detection).
+
+| Call | Fields / signature | Returns |
+|---|---|---|
+| `embala.registry.get{…}` | `hive`, `key` (required); `name` (optional) | `string`, `integer`, or `nil` |
+
+- `hive` is `"HKCU"` or `"HKLM"` — an unknown hive is a hard error (parity with
+  `registry.set`). Every other absence is soft.
+- `sz` and `expand-sz` values come back as a Lua **string**; `dword` as a Lua
+  **integer**.
+- A missing key, a missing value, or a value of any other kind (binary,
+  multi-sz, qword) returns **`nil`** — absence is an ordinary branch condition,
+  not an error. Omit `name` to read the key's default (unnamed) value.
+
+```lua
+-- Is the Edge WebView2 runtime already installed (per-machine marker)?
+local pv = embala.registry.get{
+  hive = "HKLM",
+  key = [[SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}]],
+  name = "pv",
+}
+if not pv then
+  -- ...download and run the bootstrapper (see Porting-from-NSIS)...
+end
+```
+
+`registry.get` is registered in **both** the install and the uninstall engines,
+so `uninstall.lua` can read the registry too.
+
 ### Reversible (journaled, undone on rollback and uninstall)
 
 These calls each write a record to `install.log` **before** touching the system,
@@ -175,6 +209,22 @@ instead of showing a window. All seven kinds:
 `embala.ui.selected(id)` returns whether a component was chosen. Querying an id
 that no `components` page declared is a script error (a typo should fail loud,
 not silently read `false`).
+
+At **uninstall** time the same call reads the resolved uninstall options
+declared in `[setup]` (see [[Setup-Exe]] and [[Configuration-Reference]]):
+`embala.ui.selected("purge-data")` is
+`true` when the user ticked that option's checkbox in the confirm dialog, when
+`/options=purge-data` was passed, or when the option's `default` is `true` and
+nothing overrode it. The declared uninstall-option ids are seeded into the
+uninstall engine, so querying an id no `uninstall-options` entry declared is the
+same hard error it is at install time. Guard destructive teardown with it:
+
+```lua
+-- uninstall.lua — only wipe app data when the user opted in.
+if embala.ui.selected("purge-data") then
+  embala.fs.remove_tree(embala.install_dir .. "\\data")
+end
+```
 
 ## Rollback
 

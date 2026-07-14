@@ -1,0 +1,200 @@
+# Porting from NSIS
+
+If you already ship a Windows installer written in NSIS, this page maps the
+constructs you use onto embala's [[Setup-Exe]] backend and its
+[[Lua-Scripting|embala.* API]]. The worked example throughout is
+[netbird](https://github.com/netbirdio/netbird)'s `installer.nsis` — a real,
+non-trivial MUI2 script with a WebView2 dependency, previous-install detection,
+a machine-wide PATH edit, a Windows service, and an opt-in "delete all app data"
+uninstall checkbox.
+
+The honest framing up front: **most of an NSIS script is the 80% embala already
+does declaratively.** The MUI pages, the uninstaller, the ARP entry, the
+shortcuts, and reproducible branding are `[setup]` fields — you don't script
+them. What you *do* port by hand is the conditional logic NSIS expresses with
+`${If}` / plugins: registry probes, `ExecWait`, and PATH edits. Those become a
+raw `script` in Lua. See the [not-covered list](#whats-not-covered) at the end
+for the parts that don't map.
+
+## Construct mapping
+
+| NSIS construct | embala equivalent |
+|---|---|
+| `MUI_PAGE_WELCOME` / `LICENSE` / `DIRECTORY` / `INSTFILES` / `FINISH` | Declarative `[setup]` — the wizard pages are generated (welcome, `license`, directory, progress, finish). No script needed. |
+| `MUI_ICON` / `MUI_UNICON` | `[setup].icon` (PNG or ICO) — patched into `setup.exe` **and** the inherited `uninstall.exe`. |
+| `VIProductVersion` / `VIAddVersionKey` | Automatic VERSIONINFO built from `[package]` (ProductName, CompanyName, FileDescription, versions, LegalCopyright). No field to set. |
+| `MUI_WELCOMEFINISHPAGE_BITMAP` | `[setup].banner` (a BMP), rendered on the welcome and finish pages. |
+| `InstallDir "$PROGRAMFILES64\…"` + `SetShellVarContext all` + `REG_ROOT HKLM` | `install-mode = "per-machine"` — picks Program Files, the all-users Start Menu, HKLM, and UAC elevation together. |
+| `CreateShortCut "$SMPROGRAMS\…"` / `"$DESKTOP\…"` | `[setup].shortcuts = [{ name, target, location = "start-menu" \| "desktop" }]`. |
+| `WriteRegStr` | `embala.registry.set{ hive, key, name, value, kind? }` (journaled + reversed on uninstall). |
+| `ReadRegStr` | `embala.registry.get{ hive, key, name? }` → string / integer / `nil`. |
+| `DeleteRegValue` / `DeleteRegKey` | `embala.registry.delete{ hive, key, name? }` (destructive, not reversed). |
+| `EnVar::AddValueEx "path" "$INSTDIR"` | `embala.env.set{ name = "PATH", value = …, scope = "machine" }` (writes `REG_EXPAND_SZ` and broadcasts the change; reversed on uninstall). |
+| `ExecWait '"$INSTDIR\app.exe" …'` | `embala.exec{ cmd, args, wait = true }` → `{ code, stdout, stderr }` (not journaled — reversal is yours). |
+| `WriteUninstaller` + `Section Uninstall` | Automatic: every journaled call is replayed LIFO on uninstall; `uninstall-script` adds custom teardown. |
+| `un.DeleteDataPage` custom nsDialogs checkbox | `[setup].uninstall-options = [{ id, label, default? }]` + `embala.ui.selected(id)` in `uninstall.lua`. |
+| `MessageBox`, `${If}`, `LogicLib`, `StrCpy` | Plain Lua — `if`, string ops, `embala.log`. |
+
+netbird declares this much with **no install script at all**:
+
+```toml
+[package]
+name = "netbird"
+display-name = "Netbird"
+version = "0.70.1"
+identifier = "io.netbird.client"
+publisher = "Netbird Authors"
+description = "Connect your devices into a secure WireGuard-based overlay network."
+copyright = "Netbird Authors, 2022"
+
+[setup]
+arch = "x86_64"
+install-mode = "per-machine"
+main-executable = "netbird-ui.exe"
+icon = "ui/build/windows/icon.ico"
+banner = "ui/build/banner.bmp"
+license = "LICENSE"
+files = [
+  { src = "dist/netbird_windows_amd64/netbird.exe", dest = "netbird.exe" },
+  { src = "dist/netbird_windows_amd64/netbird-ui.exe", dest = "netbird-ui.exe" },
+  { src = "dist/netbird_windows_amd64/wintun.dll", dest = "wintun.dll" },
+]
+shortcuts = [
+  { name = "Netbird", target = "netbird-ui.exe", location = "start-menu" },
+  { name = "Netbird", target = "netbird-ui.exe", location = "desktop" },
+]
+uninstall-options = [
+  { id = "purge-data", label = "Delete all Netbird configuration and state data", default = false },
+]
+script = "install.lua"
+uninstall-script = "uninstall.lua"
+```
+
+The `script`/`uninstall-script` escape hatches carry the conditional logic
+below. (A raw `script` can't be combined with `main-executable`, `shortcuts`, or
+`components` — netbird would fold those shortcuts into `install.lua` instead. The
+`uninstall-options` are allowed alongside a raw script; they concern uninstall,
+not install lowering.)
+
+## Idiom 1 — WebView2 presence check
+
+NSIS probes two registry markers, and only downloads + silently installs the
+Evergreen bootstrapper when neither is present:
+
+```lua
+-- install.lua — ensure the Edge WebView2 runtime is present.
+local WV2_CLIENT = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+local function webview2_present()
+  -- Per-machine marker (shipped with Edge or admin-installed)...
+  if embala.registry.get{
+    hive = "HKLM",
+    key = [[SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\]] .. WV2_CLIENT,
+    name = "pv",
+  } then
+    return true
+  end
+  -- ...else the per-user marker.
+  return embala.registry.get{
+    hive = "HKCU",
+    key = [[Software\Microsoft\EdgeUpdate\Clients\]] .. WV2_CLIENT,
+    name = "pv",
+  } ~= nil
+end
+
+if not webview2_present() then
+  embala.log("Installing the WebView2 runtime")
+  local setup = embala.install_dir .. "\\MicrosoftEdgeWebview2Setup.exe"
+  -- Pin a sha256 you host — the evergreen bootstrapper's bytes change over time,
+  -- and download has no unchecked mode.
+  embala.download{
+    url = "https://example.com/MicrosoftEdgeWebview2Setup.exe",
+    sha256 = "0000000000000000000000000000000000000000000000000000000000000000",
+    dest = setup,
+  }
+  local r = embala.exec{ cmd = setup, args = { "/silent", "/install" }, wait = true }
+  if r.code ~= 0 then
+    embala.log("WebView2 bootstrapper exited " .. r.code)
+  end
+end
+```
+
+Two honest notes versus the NSIS macro: `embala.download` **requires a
+`sha256`** (there is no unchecked fetch), so you host a pinned bootstrapper build
+rather than hot-linking the always-moving evergreen URL; and `registry.get` runs
+*before* any wizard page — exactly where a dependency check belongs — because it
+is not gated (see [[Lua-Scripting]]).
+
+## Idiom 2 — detect and remove a previous install
+
+NSIS reads the old `UninstallString` and runs it silently before upgrading.
+embala's `UninstallString` is a plain quoted path to `uninstall.exe`, so you read
+it, strip the quotes, and `exec` it with `/S`:
+
+```lua
+-- install.lua — remove any previously installed Netbird first.
+local prev = embala.registry.get{
+  hive = "HKLM",
+  key = [[Software\Microsoft\Windows\CurrentVersion\Uninstall\io.netbird.client]],
+  name = "UninstallString",
+}
+if prev then
+  local exe = prev:match('^"(.-)"') or prev  -- drop surrounding quotes if present
+  embala.log("Removing the previous Netbird install")
+  -- /S runs the uninstaller headless; it applies the option defaults.
+  embala.exec{ cmd = exe, args = { "/S" }, wait = true }
+end
+```
+
+The ARP key is `…\Uninstall\<identifier>` — embala registers under
+`[package].identifier`, not the display name, so the key is
+`io.netbird.client` here rather than NSIS's `$(^NAME)`.
+
+## Idiom 3 — the delete-data uninstall option
+
+netbird's `un.DeleteDataPage` is a custom nsDialogs page with one checkbox that
+gates an `RMDir /r` of the data directory. In embala that checkbox is a declared
+`uninstall-option` (shown in the [confirm dialog](Setup-Exe#uninstall)) and the
+teardown reads it:
+
+```lua
+-- uninstall.lua — additive teardown; the engine still replays install.log after.
+embala.exec{ cmd = embala.install_dir .. "\\netbird.exe", args = { "service", "stop" }, wait = true }
+embala.exec{ cmd = embala.install_dir .. "\\netbird.exe", args = { "service", "uninstall" }, wait = true }
+
+if embala.ui.selected("purge-data") then
+  embala.log("Deleting all Netbird data")
+  embala.fs.remove_tree("C:\\ProgramData\\Netbird")
+end
+```
+
+`ui.selected("purge-data")` is `true` when the user ticked the box in the confirm
+dialog, when `/options=purge-data` was passed to `uninstall.exe`, or when the
+option's `default` is `true`. Querying an id that no `uninstall-options` entry
+declared is a hard error — a typo fails loud. The service stop/uninstall runs
+first because the log replay that follows removes the files the service locks.
+
+## What's not covered
+
+These NSIS constructs have **no embala equivalent** — they're either out of
+scope or belong to NSIS's plugin ecosystem:
+
+- **Arbitrary custom pages.** embala's only user-facing choices are the
+  declarative pages (welcome/license/directory/components/finish) and the
+  uninstall-option **checkboxes**. A custom nsDialogs page with text fields,
+  radio groups, or bespoke layout (anything beyond a checkbox) does not port —
+  there is no install-time page-authoring API.
+- **NSIS plugins.** `EnVar`, `ShellExecAsUser`, `nsExec`, `nsDialogs`, and the
+  rest are NSIS-specific. Their common uses map to the API (`EnVar` →
+  `env.set`, an `ExecWait`-style launch → `exec`), but a plugin call with no
+  API counterpart — e.g. `ShellExecAsUser` to launch the app de-elevated from
+  the finish page — has no direct replacement.
+- **`_?=` in-place uninstall and manual `SetRegView` juggling.** embala's
+  uninstaller self-deletes on its own and doesn't expose registry-view control;
+  reads and writes use the hive you name (`HKCU`/`HKLM`) directly.
+- **Install-time `/options=`.** The flag is uninstall-only; there is no
+  install-time selectable-options mechanism beyond `components`.
+
+For the full API surface and what is and isn't reversed, see [[Lua-Scripting]];
+for the `[setup]` fields, [[Configuration-Reference]]; for the wizard, CLI
+flags, branding, and uninstall flow, [[Setup-Exe]].

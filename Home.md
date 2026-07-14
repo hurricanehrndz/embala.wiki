@@ -35,6 +35,9 @@ New here? Start with [[Getting-Started]].
   log-driven uninstall.
 - [[Lua-Scripting]] — the `embala.*` API the installer runs on: declarative
   lowering, raw scripts, what rolls back and what doesn't.
+- [[Porting-from-NSIS]] — mapping an existing NSIS installer onto embala, worked
+  through netbird's `installer.nsis`: construct table plus WebView2,
+  previous-install, and delete-data idioms.
 - [[App-Bundle]] — the macOS `.app` layout, Info.plist mapping, and icon
   pipeline.
 - [[Pkg]] — the macOS flat package: payload facts, sudo-free home-domain

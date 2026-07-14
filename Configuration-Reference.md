@@ -138,11 +138,18 @@ supply directly. The two are mutually exclusive (see
 | `files` | array of `{ src, dest }` | required | Top-level payload installed unconditionally. |
 | `main-executable` | string | optional | A `dest` from the installed files; drives the primary shortcut target and the Add/Remove Programs `DisplayIcon`. Must match an installed `dest`. |
 | `install-mode` | `per-user` \| `per-machine` \| `user-choice` | default `per-user` | Install scope. `user-choice` lets the user pick at install time. |
+| `icon` | path | optional | Installer icon (PNG or ICO), patched into the stub's PE resources at build time — it becomes `setup.exe`'s Explorer icon and the wizard/uninstall window icon. Falls back to `[package].icon` when unset. See [[Setup-Exe]] § Branding. |
+| `banner` | path | optional | Wizard welcome/finish banner. Must be a **BMP** (magic `BM`, validated at config load). Rendered 164×314 logical px in the left column of the welcome and finish pages. |
 | `license` | path | optional | Path to a **license text file** shown during install. A file path, not an SPDX string — see [Gotchas](#gotchas). |
 | `components` | array of component tables | default `[]` | Optional selectable feature groups (below). |
 | `shortcuts` | array of shortcut tables | default `[]` | Start-menu / desktop shortcuts (below). |
+| `uninstall-options` | array of option tables | default `[]` | Checkboxes the uninstaller's confirm dialog shows (below). Allowed with both the declarative and the raw-`script` config. |
 | `script` | path | optional | Escape hatch: a raw install script that ships verbatim. Excludes `components`, `shortcuts`, and `main-executable`. |
 | `uninstall-script` | path | optional | Raw uninstall script, shipped verbatim on either the declarative or the raw path. |
+
+Every `setup.exe` also carries an automatic **VERSIONINFO** resource built from
+`[package]` (ProductName, CompanyName, description, copyright, and numeric/string
+versions) — there is no field for it. See [[Setup-Exe]] § Branding.
 
 ### `[[setup.components]]`
 
@@ -166,6 +173,19 @@ selected.
 | `args` | string | optional | Command-line arguments for the shortcut. |
 | `icon` | string | optional | Icon for the shortcut. |
 | `location` | `start-menu` \| `desktop` | default `start-menu` | Where the shortcut is created. |
+
+### `[[setup.uninstall-options]]`
+
+A checkbox shown in the uninstaller's confirm dialog (netbird's "delete all app
+data" toggle is the canonical case). The uninstall script reads the result with
+`embala.ui.selected(id)`; see [[Lua-Scripting]] and the uninstall flow in
+[[Setup-Exe]].
+
+| Field | Type | Required / default | Meaning |
+|---|---|---|---|
+| `id` | string | required | Unique, non-empty option id read back via `ui.selected(id)`. |
+| `label` | string | required | Non-empty checkbox label shown in the confirm dialog. |
+| `default` | bool | default `false` | Whether the checkbox starts ticked. |
 
 Raw script authoring (the `script` / `uninstall-script` API) is out of scope
 for this page; it is covered in [[Lua-Scripting]].
@@ -192,13 +212,15 @@ config-parse time. Each fails the build with a clear message:
 | `[setup].main-executable` must match an installed `dest` exactly | It names a file the install lays down (top-level or component). | `setup: main-executable ... is not among the installed file dests` |
 | Each `[setup]` shortcut `target` must match an installed `dest` exactly | Same reason — a shortcut can't point at a file that isn't installed. | `setup: shortcut ... target ... is not among the installed file dests` |
 | `[setup]` component `id`s must be unique | Duplicate ids are ambiguous. | `setup: duplicate component id ...` |
+| `[setup]` uninstall-option `id`s must be unique and non-empty, and `label`s non-empty | The id is the `ui.selected` key; an empty label is a blank checkbox. | `setup: uninstall-option id must be non-empty` / `setup: uninstall-option ... label must be non-empty` / `setup: duplicate uninstall-option id ...` |
+| `[setup].banner` must be a BMP | It is patched as a raw bitmap resource; a non-BMP would render as garbage. | `setup: banner ... must be a BMP (magic "BM")` |
 | `[nupkg] style = "download"` needs `url`, `checksum`, and exactly one `files` entry | The URL downloads one payload; its `dest` names the file. | `nupkg: style "download" requires both url and checksum` / needs exactly one files entry |
 | `require-license-acceptance = true` needs `[nupkg].license-url` | Chocolatey rejects an acceptance-required package with no license URL. | `package.require-license-acceptance = true requires nupkg.license-url` |
 | Each `[sign]` `command` must be non-empty and contain `$f` | `$f` is where the artifact path is substituted; without it the tool signs nothing. | `sign.<platform>: command must be non-empty and contain $f` |
 
-Payload `src` paths, the `[setup].license` file, and `[setup]` scripts must
-also exist on disk (resolved against the config file's directory) or the build
-fails when that format is built.
+Payload `src` paths, the `[setup].license` file, the `[setup].icon`/`banner`
+files, and `[setup]` scripts must also exist on disk (resolved against the
+config file's directory) or the build fails when that format is built.
 
 ## Gotchas
 

@@ -63,9 +63,13 @@ The `.nupkg` is never signed (Chocolatey packages aren't Authenticode-signed).
 The Windows uninstaller detail is the reason `[sign]` exists rather than "just
 run signtool after the build": the uninstall stub is embedded *inside*
 `setup.exe` before `setup.exe` is assembled, so it has to be signed first. When
-`[sign.windows]` is set, embala signs the bare stub (or embeds your
-`signed-stub` file) **before** building `setup.exe`, so the installer lays down
-an already-signed `uninstall.exe`. Then it signs the finished `setup.exe` and
+`[sign.windows]` is set, embala signs the **branded** stub — patched with your
+`[setup].icon` and the automatic VERSIONINFO exactly as `build` would (see
+[[Setup-Exe]] § Branding) — (or embeds your `signed-stub` file) **before**
+building `setup.exe`, so the installer lays down an already-signed, branded
+`uninstall.exe`. Branding is applied before the overlay and the outer signature,
+so it does not change how the finished `setup.exe` is signed or how its trailer
+is located. Then it signs the finished `setup.exe` and
 `.msi` normally. Everything else — signing `setup.exe` and `.msi` after the
 build — you can also do by hand with any signtool-equivalent, with no embala
 involvement: `setup.exe` survives Authenticode signing structurally (the trailer
@@ -178,14 +182,19 @@ Authenticode signing.
 **The signed uninstaller** needs a two-round-trip because the uninstall stub is
 embedded inside `setup.exe` before `setup.exe` exists:
 
-1. `embala dump-stub --arch x86_64 --out stub.exe` — export the bare uninstall
-   stub (`--arch x86_64` or `--arch aarch64`).
+1. `embala dump-stub --config embala.toml --out stub.exe` — export the uninstall
+   stub **branded exactly as `build` would patch it** (icon + VERSIONINFO from
+   your `[setup]`/`[package]`; arch taken from `[setup].arch`, override with
+   `--arch`). **Use `--config`** — without it (`--arch` alone) you get the *bare*
+   stub with the generic icon and no version info, and the `uninstall.exe` the
+   installer lays down would carry that generic icon even though `setup.exe`
+   itself looks branded. See [[Setup-Exe]] § Branding.
 2. SignPath signs `stub.exe`.
 3. Point the config at it: `signed-stub = "stub.exe"` under `[sign.windows]`
    (embala still needs a valid `command` in that section for the finished
    artifacts — or run those through SignPath too).
-4. `embala build` — embala embeds the signed stub, so the installer writes a
-   signed `uninstall.exe`.
+4. `embala build` — embala embeds the signed, branded stub, so the installer
+   writes a signed `uninstall.exe`.
 5. SignPath signs the finished `setup.exe` (and `.msi`).
 
 ## Enterprise cert deployment (GPO / MDM)
