@@ -31,6 +31,7 @@ for the parts that don't map.
 | `DeleteRegValue` / `DeleteRegKey` | `embala.registry.delete{ hive, key, name? }` (destructive, not reversed). |
 | `EnVar::AddValueEx "path" "$INSTDIR"` | `embala.env.set{ name = "PATH", value = …, scope = "machine" }` (writes `REG_EXPAND_SZ` and broadcasts the change; reversed on uninstall). |
 | `ExecWait '"$INSTDIR\app.exe" …'` | `embala.exec{ cmd, args, wait = true }` → `{ code, stdout, stderr }` (not journaled — reversal is yours). |
+| `ShellExecAsUser::ShellExecAsUser` (launch de-elevated) | `embala.exec` + an `explorer.exe` delegate launch or a run-once scheduled task — see [Idiom 4](#idiom-4--launch-the-app-de-elevated-shellexecasuser). |
 | `WriteUninstaller` + `Section Uninstall` | Automatic: every journaled call is replayed LIFO on uninstall; `uninstall-script` adds custom teardown. |
 | `un.DeleteDataPage` custom nsDialogs checkbox | `[setup].uninstall-options = [{ id, label, default? }]` + `embala.ui.selected(id)` in `uninstall.lua`. |
 | `MessageBox`, `${If}`, `LogicLib`, `StrCpy` | Plain Lua — `if`, string ops, `embala.log`. |
@@ -190,6 +191,64 @@ option's `default` is `true`. Querying an id that no `uninstall-options` entry
 declared is a hard error — a typo fails loud. The service stop/uninstall runs
 first because the log replay that follows removes the files the service locks.
 
+## Idiom 4 — launch the app de-elevated (`ShellExecAsUser`)
+
+A per-machine install runs elevated, and anything the elevated installer spawns
+— including the finish page's "Run …" checkbox — inherits the admin token. NSIS
+scripts reach for the `ShellExecAsUser` plugin so the app starts as the plain
+desktop user instead. embala has no dedicated call for this, but Windows itself
+provides two well-worn routes, both driven from `install.lua` with plain
+`embala.exec`. (On a per-user install the installer is never elevated, so none
+of this is needed.)
+
+**Route 1 — delegate the launch to Explorer.** The user's `explorer.exe` runs
+with their normal token; asking it to open the exe launches with *that* token,
+not the installer's:
+
+```lua
+-- install.lua — start the app as the logged-in user, not as admin.
+embala.exec{
+  cmd = "explorer.exe",
+  args = { embala.install_dir .. "\\acme-vpn-ui.exe" },
+  wait = false,
+}
+```
+
+One line, no dependencies — but it cannot pass arguments to the app, and it
+needs a running shell (any interactive desktop has one).
+
+**Route 2 — a run-once scheduled task, via PowerShell.** A task registered
+without an elevated run level executes with the user's *limited* token even
+when it is created by an elevated process, and `-Argument` carries real
+arguments:
+
+```lua
+-- install.lua — de-elevated launch with arguments.
+local exe = embala.install_dir .. "\\acme-vpn-ui.exe"
+embala.exec{
+  cmd = "powershell.exe",
+  args = {
+    "-NoProfile", "-WindowStyle", "Hidden", "-Command", ([[
+      $a = New-ScheduledTaskAction -Execute '%s' -Argument '--minimized'
+      Register-ScheduledTask -TaskName AcmeVpnLaunch -Action $a -Force | Out-Null
+      Start-ScheduledTask -TaskName AcmeVpnLaunch
+      Start-Sleep -Seconds 2
+      Unregister-ScheduledTask -TaskName AcmeVpnLaunch -Confirm:$false
+    ]]):format(exe),
+  },
+  wait = true,
+}
+```
+
+Both routes were verified from a genuinely elevated (high-integrity) process on
+Windows 11: the launched app reports a medium-integrity token, and Route 2
+delivers its `-Argument` intact. Caveats worth knowing: the single quotes
+around `'%s'` survive spaces in the install path but not a literal `'` in it;
+the launch happens when `install.lua` runs (the script finishes before the
+finish page shows), so pair it with your own "start now?" logic rather than the
+finish-page checkbox; and the scheduled task briefly exists under a visible
+name — keep it specific to your app to avoid collisions.
+
 ## What's not covered
 
 These NSIS constructs have **no embala equivalent** — they're either out of
@@ -202,9 +261,10 @@ scope or belong to NSIS's plugin ecosystem:
   there is no install-time page-authoring API.
 - **NSIS plugins.** `EnVar`, `ShellExecAsUser`, `nsExec`, `nsDialogs`, and the
   rest are NSIS-specific. Their common uses map to the API (`EnVar` →
-  `env.set`, an `ExecWait`-style launch → `exec`), but a plugin call with no
-  API counterpart — e.g. `ShellExecAsUser` to launch the app de-elevated from
-  the finish page — has no direct replacement.
+  `env.set`, an `ExecWait`-style launch → `exec`, `ShellExecAsUser` →
+  [Idiom 4](#idiom-4--launch-the-app-de-elevated-shellexecasuser)), but a
+  plugin call with no API counterpart or scriptable Windows equivalent has no
+  direct replacement.
 - **`_?=` in-place uninstall and manual `SetRegView` juggling.** embala's
   uninstaller self-deletes on its own and doesn't expose registry-view control;
   reads and writes use the hive you name (`HKCU`/`HKLM`) directly.
