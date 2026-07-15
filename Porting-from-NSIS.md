@@ -2,7 +2,7 @@
 
 If you already ship a Windows installer written in NSIS, this page maps the
 constructs you use onto embala's [[Setup-Exe]] backend and its
-[[Lua-Scripting|embala.* API]]. The worked example throughout is a fictional
+[[embala.* API|Lua-Scripting]]. The worked example throughout is a fictional
 but representative VPN client — "Acme VPN" — whose `installer.nsis` has the
 shape of a typical non-trivial MUI2 script: a WebView2 dependency,
 previous-install detection, a machine-wide PATH edit, a Windows service, and an
