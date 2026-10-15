@@ -65,6 +65,9 @@ files = [{ src = "dist/hello.exe", dest = "hello.exe" }]
 `dest` is also the identity embala uses for shortcut and main-executable
 targets in `[setup]` (see [Validation](#validation)).
 
+`[pkg]` file entries also accept an optional `mode` (see [`[pkg]`](#pkg)). In
+every other section, `mode` is an unknown field and the config fails to parse.
+
 ## `[msi]`
 
 Windows Installer package.
@@ -92,7 +95,8 @@ macOS flat installer package (`.pkg`).
 
 | Field | Type | Required / default | Meaning |
 |---|---|---|---|
-| `files` | array of `{ src, dest }` | required | Payload files; `dest` is relative to `install-location`. |
+| `files` | array of `{ src, dest, mode }` | required | Payload files; `dest` is relative to `install-location`. `mode` is optional permission bits written as a TOML octal integer, e.g. `0o600`. Without it the file is `0755` if `src` is executable, else `0644`. |
+| `directories` | array of `{ dest, mode }` | default `[]` | Directories to ship with an explicit mode (e.g. `{ dest = "keys", mode = 0o700 }`), even when no file is under them. `mode` defaults to `0755`. Directories that are only implied by file `dest`s stay `0755`. |
 | `install-location` | string | required | Absolute install root, e.g. `/usr/local`. |
 | `enable-user-home` | bool | default `false` | Marks the package installable into the user's home domain (`installer -target CurrentUserHomeDirectory`), so it installs without sudo. Primarily for user-scope and test installs. |
 
@@ -216,6 +220,8 @@ config-parse time. Each fails the build with a clear message:
 | `[setup].banner` must be a BMP | It is patched as a raw bitmap resource; a non-BMP would render as garbage. | `setup: banner ... must be a BMP (magic "BM")` |
 | `[nupkg] style = "download"` needs `url`, `checksum`, and exactly one `files` entry | The URL downloads one payload; its `dest` names the file. | `nupkg: style "download" requires both url and checksum` / needs exactly one files entry |
 | `require-license-acceptance = true` needs `[nupkg].license-url` | Chocolatey rejects an acceptance-required package with no license URL. | `package.require-license-acceptance = true requires nupkg.license-url` |
+| `[pkg]` `mode` must be `0o000`-`0o777` | setuid, setgid and sticky bits are not supported. | `mode 0o4755 must be permission bits only (0o000-0o777)` |
+| `[pkg]` `files` and `directories` `dest`s must be unique, and no file may sit where a directory is declared or implied | One path can't be two things in the payload. | `pkg: two entries share the dest ...` / `pkg dest ... is both a file and a directory` |
 | Each `[sign]` `command` must be non-empty and contain `$f` | `$f` is where the artifact path is substituted; without it the tool signs nothing. | `sign.<platform>: command must be non-empty and contain $f` |
 
 Payload `src` paths, the `[setup].license` file, the `[setup].icon`/`banner`

@@ -41,7 +41,8 @@ that built it:
 | Fact | Behavior |
 |---|---|
 | Ownership | Fixed **`root:wheel`** (uid 0, gid 0) on every file and directory. |
-| File mode | Derived from the **source file's exec bit**: executable source → `0755`, otherwise `0644`. |
+| File mode | The entry's `mode` if set (e.g. `0o600`); otherwise derived from the **source file's exec bit**: executable source → `0755`, otherwise `0644`. |
+| Directory mode | `0755`, unless declared in `directories` with a `mode`. |
 | Apple Silicon | Installs **without Rosetta**. The archive declares both `x86_64` and `arm64` host architectures, so Installer never assumes an Intel-only payload. |
 | Relocatable | No — the payload always lands at `install-location`. |
 
@@ -69,7 +70,8 @@ The `[pkg]` section of `embala.toml`:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `files` | yes | Payload entries. Each is `{ src, dest }`: `src` is relative to the config file's directory; `dest` is the `/`-separated path **relative to `install-location`**. |
+| `files` | yes | Payload entries. Each is `{ src, dest, mode }`: `src` is relative to the config file's directory; `dest` is the `/`-separated path **relative to `install-location`**; `mode` is optional permission bits such as `0o600`. |
+| `directories` | no | Directories to ship with a mode, each `{ dest, mode }`. A declared directory ships even if nothing is under it. `mode` defaults to `0755`. |
 | `install-location` | yes | Absolute path the payload installs under (e.g. `/usr/local`). Must start with `/`, or the build fails. |
 | `enable-user-home` | no | `false` by default. When `true`, allows the sudo-free `CurrentUserHomeDirectory` install described above. |
 
@@ -95,11 +97,37 @@ With the config above, `dist/hello` (executable) installs to
 `/usr/local/share/hello/README` mode `0644`. Intermediate directories
 (`bin`, `share`, `share/hello`) are created for you.
 
+### Private files and directories (`mode`, `directories`)
+
+A file that must not be world-readable, or a directory only root may enter,
+gets an explicit mode:
+
+```toml
+[pkg]
+install-location = "/Library/Example"
+files = [{ src = "credentials", dest = "app/credentials", mode = 0o600 }]
+directories = [{ dest = "keys", mode = 0o700 }]
+```
+
+`app/credentials` installs `0600` and `keys/` installs `0700`, empty; `app/`
+is implied and stays `0755`. Modes come from the config, not the source file on
+disk: git keeps only the exec bit, and Windows hosts have none, so this keeps
+the result the same on every build host. Only permission bits (`0o000`-`0o777`)
+are allowed.
+
+**Upgrades:** Installer applies a file's mode even when the file already
+exists, but it leaves an **existing directory's mode alone**. If `keys/` is
+already there at `0755`, installing this package keeps it `0755` (a
+`pkgbuild`-built package does the same). A fresh install gets `0700`. If
+existing machines need the tighter mode, `chmod` it in a `postinstall`
+script.
+
 Payload rules enforced at build time:
 
 - `dest` must be a relative path with no empty or `..` segments.
-- No two files may share a `dest`, and a `dest` can't be both a file and the
-  parent directory of another `dest`.
+- No two entries (files or directories) may share a `dest`, and a file `dest`
+  can't also be a declared directory or the parent of another `dest`.
+- `mode` must be `0o000`-`0o777`: setuid, setgid and sticky bits are rejected.
 - At least one file is required.
 
 The Installer window title comes from `[package].display-name`.
