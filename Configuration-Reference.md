@@ -77,6 +77,8 @@ Windows Installer package.
 | `arch` | `x86_64` \| `aarch64` | required | Target architecture. Only these two — 32-bit is rejected. |
 | `files` | array of `{ src, dest }` | required | Payload files; `dest` is relative to the install directory. |
 | `main-executable` | string | required | The primary executable's `dest`. |
+| `service` | table | optional | Registers one payload file as a Windows service: `name` and `start` (`auto` \| `demand` \| `disabled`) are required; `display-name`, `description`, `arguments` and `executable` (a `dest`, default `main-executable`) are optional. See [Windows service](MSI#windows-service). |
+| `add-to-path` | bool | default `false` | Appends the install directory to the system `PATH`; uninstall removes it. |
 
 ## `[app]`
 
@@ -99,6 +101,7 @@ macOS flat installer package (`.pkg`).
 | `directories` | array of `{ dest, mode }` | default `[]` | Directories to ship with an explicit mode (e.g. `{ dest = "keys", mode = 0o700 }`), even when no file is under them. `mode` defaults to `0755`. Directories that are only implied by file `dest`s stay `0755`. |
 | `install-location` | string | required | Absolute install root, e.g. `/usr/local`. |
 | `enable-user-home` | bool | default `false` | Marks the package installable into the user's home domain (`installer -target CurrentUserHomeDirectory`), so it installs without sudo. Primarily for user-scope and test installs. |
+| `scripts` | path | optional | Directory packed like `pkgbuild --scripts`. A top-level `preinstall` and `postinstall` run as install hooks and must be executable; everything else ships beside them. See [Install scripts](Pkg#install-scripts-scripts). |
 
 ## `[nupkg]`
 
@@ -226,7 +229,11 @@ config-parse time. Each fails the build with a clear message:
 
 Payload `src` paths, the `[setup].license` file, the `[setup].icon`/`banner`
 files, and `[setup]` scripts must also exist on disk (resolved against the
-config file's directory) or the build fails when that format is built.
+config file's directory) or the build fails when that format is built. The
+same goes for `[pkg].scripts`, which must be a directory whose `preinstall` and
+`postinstall`, if present, are executable. `[msi]` checks its service when the
+MSI is built: the `name` rules and an `executable` that matches a `files`
+`dest`.
 
 ## Gotchas
 

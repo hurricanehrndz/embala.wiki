@@ -7,8 +7,9 @@ Linux or macOS the same as from Windows.
 
 The honest part up front: **this is a deliberately small MSI.** It installs
 your files under Program Files for all users, drops one Start-menu shortcut,
-registers in Add/Remove Programs, and uninstalls cleanly. It does not paint a
-wizard, let the user pick a directory, or manipulate `PATH`. If you need any of
+registers in Add/Remove Programs, and uninstalls cleanly. Optionally it
+registers one Windows service and appends the install directory to the system
+`PATH`. It does not paint a wizard or let the user pick a directory. If you need
 that, the `msi` format is the wrong tool — build a [[Setup-Exe]] instead. The
 [Limitations](#limitations) section lists every corner the format deliberately
 cuts.
@@ -24,6 +25,8 @@ produces:
 | One Start-menu shortcut | Placed directly in the Start-menu programs list (no app subfolder), labelled `display-name`, targeting `main-executable`. |
 | Add/Remove Programs entry | Shows up in **Settings → Apps** / **Programs and Features** with your name, publisher, version, and description. |
 | Clean uninstall | Via Settings, Programs and Features, or `msiexec /x`. Removes the files, the shortcut, and the ARP entry — no leftovers. |
+| Windows service (optional) | With `[msi].service`, one payload file is registered as a service. See [Windows service](#windows-service). |
+| System `PATH` entry (optional) | With `add-to-path = true`, the install directory is appended to the machine `PATH` and removed again on uninstall. See [PATH](#path). |
 
 The install is per-machine (`ALLUSERS=1`), so it writes to Program Files and
 requires elevation, exactly like any other system-wide MSI.
@@ -35,13 +38,15 @@ on Windows 11 (there is no wizard; that's [[Setup-Exe]]'s job):
 
 ## Config
 
-Add an `[msi]` section to `embala.toml`. Three fields, all required:
+Add an `[msi]` section to `embala.toml`. The first three fields are required:
 
 | Field | Type | Meaning |
 |---|---|---|
 | `arch` | `"x86_64"` or `"aarch64"` | Target architecture. No other value parses (32-bit configs are rejected at parse time). |
 | `files` | array of `{ src, dest }` | Payload. `src` is resolved relative to the config file; `dest` is the `/`-separated install path under the install directory. |
 | `main-executable` | string | The `dest` the Start-menu shortcut points at. Must equal one of the `files` dests. |
+| `service` | table | Optional. Registers a Windows service; see [Windows service](#windows-service). |
+| `add-to-path` | bool | Optional, default `false`. Appends the install directory to the system `PATH`; see [PATH](#path). |
 
 The identity that ends up *inside* the MSI comes from your `[package]` table,
 not from `[msi]`. Here is where each `[package]` field surfaces:
@@ -95,6 +100,50 @@ A few validation rules worth knowing (all enforced at parse or build time):
   `msi <field> must be ASCII (MSI databases are Windows-1252)`.
 - Each `dest` must be a relative `/`-separated path with no empty or `..`
   segments, and no two files may share a `dest`.
+- `service.name` must be 1-256 ASCII characters without `/`, `\`, `[` or `]`,
+  and `service.executable` must match a `files` dest
+  (`msi service executable ... does not match any file dest`).
+
+## Windows service
+
+`service` registers one payload file as a Windows service, using the MSI's own
+ServiceInstall and ServiceControl tables (no custom actions):
+
+```toml
+[msi]
+arch = "x86_64"
+main-executable = "hello-ui.exe"
+files = [
+  { src = "dist/hello-ui.exe", dest = "hello-ui.exe" },
+  { src = "dist/hello-agent.exe", dest = "hello-agent.exe" },
+]
+service = { name = "hello-agent", display-name = "Hello Agent", start = "auto", executable = "hello-agent.exe" }
+```
+
+| Field | Required / default | Meaning |
+|---|---|---|
+| `name` | required | Service (SCM key) name: 1-256 ASCII characters, without `/`, `\`, `[` or `]`. |
+| `start` | required | `auto` (starts at boot), `demand` (manual) or `disabled`. |
+| `display-name` | optional | Name shown in the Services console. |
+| `description` | optional | Description shown in the Services console. |
+| `arguments` | optional | Command-line arguments passed to the service. |
+| `executable` | default `main-executable` | The `dest` of the payload file the service runs. Must match one of the `files` dests. Use it when the shortcut opens a UI and a separate agent is the service. |
+
+What happens at install time:
+
+- The service runs in its own process as **LocalSystem**.
+- Install starts it, unless `start = "disabled"`, and waits for it to come up.
+  If it doesn't start, the install fails and rolls back. Only make it `auto` or
+  `demand` if the program really is a service.
+- Upgrades and uninstalls stop it first. Uninstall also removes it.
+
+## PATH
+
+`add-to-path = true` appends the install directory to the **system** (machine)
+`PATH` on install. Uninstall removes only that entry and leaves the rest of
+`PATH` as it was. It suits CLI tools that should be callable from any shell.
+The entry is written by the MSI's Environment table, attached to the
+`main-executable` file.
 
 ## Upgrades
 
@@ -139,13 +188,14 @@ These are scope decisions, not bugs. The `msi` format is intentionally the
 | No UI / dialogs | No wizard, no license page, no feature tree, no directory picker. You get msiexec's basic progress bar and nothing else — there is no Dialog/Control authoring at all. |
 | Single feature | Everything installs as one feature, all-or-nothing. No optional components to select. |
 | Start-menu shortcut only | One shortcut, in the Start menu. No desktop shortcut, no quick-launch, no multiple shortcuts. |
-| No PATH or registry authoring | Does not add the install dir to `PATH` and writes no application registry keys on your behalf. (One internal HKCU marker exists purely as the shortcut's key-path; it is not for your use.) |
+| No registry authoring | Writes no application registry keys on your behalf. (One internal HKCU marker exists purely as the shortcut's key-path; it is not for your use.) `PATH` is the only environment variable it can change. |
+| One service | At most one Windows service, running as LocalSystem. No other accounts, recovery actions or dependencies. |
 | ASCII strings only | The database is Windows-1252; any non-ASCII metadata fails the build rather than silently mangling. |
 | ~2 GiB per-file ceiling | Each file's size is a 32-bit field, so a single payload file above ~2 GiB is rejected (`msi payload too large`). |
 | 64-bit x86_64 / aarch64 only | No 32-bit target. aarch64 is supported and shipped; x86_64 is verified end-to-end on real Windows, while aarch64 artifacts are cross-compile-tested but not yet verified on ARM64 hardware. |
 
 If you want **per-user installs, a wizard UI, selectable components, multiple or
-desktop shortcuts, a license prompt, or `PATH` manipulation**, use the
+desktop shortcuts, a license prompt, or registry writes**, use the
 [[Setup-Exe]] format instead — that is exactly what it exists for. See
 [[Getting-Started]] for choosing a format and [[Configuration-Reference]] for
 the full config schema.

@@ -18,9 +18,27 @@ runs is a code-signing command you opt into (see [[Code-Signing]]); with no
 `[sign]` section, a build touches nothing but your inputs and is
 byte-reproducible.
 
-> This page assumes you already have an `embala` binary on your `PATH` and a
-> prebuilt application binary to package. Installation docs for embala itself
-> will follow.
+## Install embala
+
+Download a prebuilt binary from the
+[releases page](https://github.com/hurricanehrndz/embala/releases). There are
+builds for Linux (x86_64 and aarch64, static), macOS (Apple silicon) and
+Windows (x86_64 and aarch64), with a `SHA256SUMS` file to check them against.
+Unpack it and put `embala` on your `PATH`:
+
+```shell
+tar -xzf embala-<version>-x86_64-unknown-linux-musl.tar.gz
+./embala-<version>-x86_64-unknown-linux-musl/embala --version
+```
+
+Or install it from crates.io with a Rust toolchain:
+
+```shell
+cargo install embala
+```
+
+The rest of this page assumes `embala` is on your `PATH` and you have a
+prebuilt application binary to package.
 
 ## The smallest config
 

@@ -19,7 +19,7 @@ writer — for two formats there is no such oracle, and that is stated plainly.
 | [[MSI]] | `msiexec /i` install, major-upgrade (0.1.0 → 0.2.0), and silent uninstall on **Windows 11**; downgrade blocked (exit 1603 + launch-condition message) | **msitools** — `wixl` reference MSI, table-by-table `msiinfo` diff |
 | [[Setup-Exe]] | Full wizard (welcome → license → components → directory → progress → finish), `/S` silent parity, per-user and per-machine (UAC) installs, cancel-mid-install rollback, and `uninstall.exe` reversal on **Windows 11** | **None** — no oracle exists for this format; real-target only |
 | [[App-Bundle]] | `plutil -lint` of `Info.plist` and launch via `open` on **macOS 26** | **None** — real-target only |
-| [[Pkg]] | `pkgutil --expand-full` and `installer -pkg … -target CurrentUserHomeDirectory` (user-home domain) on **macOS 26** | **pkgbuild** / **mkbom** — payload, `PackageInfo`, and BOM compared via `lsbom` |
+| [[Pkg]] | `pkgutil --expand-full` and `installer -pkg … -target CurrentUserHomeDirectory` (user-home domain) on **macOS 26** | **pkgbuild** / **mkbom** — payload, `PackageInfo`, and BOM compared via `lsbom`; the `Scripts` archive against `pkgbuild --scripts`; file and directory modes against `pkgbuild --root` |
 | [[Nupkg]] | `choco install` / `choco uninstall`, both the embedded and download-on-install styles, on **Windows 11** | **None** — real-target (choco) plus structural zip checks |
 
 Two honest caveats on the above:

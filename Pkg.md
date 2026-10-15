@@ -5,12 +5,12 @@ tree onto a Mac. embala authors the archive directly — the same shape Apple's
 `productbuild` emits — so you can build a `.pkg` on **any OS**, no macOS host or
 Xcode tooling required.
 
-The honest scope up front: a `.pkg` here is a plain file-drop installer. It lays
-your files down under an install location and records a receipt so the system
-knows they're there. It runs **no scripts**, and macOS ships **no uninstaller**
-for it — embala adds none either. If you need install-time logic or a
-double-click uninstall, this format is the wrong tool; see
-[Limitations](#limitations).
+The honest scope up front: a `.pkg` here is a file-drop installer. It lays
+your files down under an install location, optionally runs a `preinstall` and
+`postinstall` script you supply, and records a receipt so the system knows the
+files are there. macOS ships **no uninstaller** for it, and embala adds none
+either. If you need a double-click uninstall, this format is the wrong tool;
+see [Limitations](#limitations).
 
 ## What you get
 
@@ -64,6 +64,37 @@ This adds the `CurrentUserHome` domain to the package; the system-domain
 and test installs** — installing without elevation, e.g. in CI or a throwaway
 account, then tearing it back down.
 
+## Install scripts (`scripts`)
+
+`scripts` names a directory, relative to the config file, that embala packs the
+way `pkgbuild --scripts` does:
+
+```toml
+[pkg]
+install-location = "/usr/local"
+scripts = "scripts"
+files = [{ src = "dist/hello", dest = "bin/hello" }]
+```
+
+- A top-level `preinstall` runs before the payload is laid down, and a
+  top-level `postinstall` runs after. Either or both may be present. Installer
+  gives each one pkgbuild's default 600-second timeout.
+- Everything else in the directory ships alongside them (helper scripts,
+  subdirectories, data files), so a hook can call or source files next to it.
+- Each script keeps its exec bit: an executable source installs `0755`,
+  anything else `0644`. Symlinks are followed.
+- A `preinstall` or `postinstall` that isn't executable **fails the build**.
+  `pkgbuild` would package it anyway, and `installer` would then fail on the
+  target machine.
+- On a Windows build host there is no exec bit to read, so embala treats a file
+  as executable if it starts with `#!` or is a Mach-O binary. Give hook scripts
+  a shebang line.
+
+Installer runs the hooks with the usual arguments: `$1` is the package path,
+`$2` the install location (under your home directory for a home install), and
+`$3` the target volume. They run as root for a system-domain install, and as
+you for a `CurrentUserHomeDirectory` install.
+
 ## Config
 
 The `[pkg]` section of `embala.toml`:
@@ -74,6 +105,7 @@ The `[pkg]` section of `embala.toml`:
 | `directories` | no | Directories to ship with a mode, each `{ dest, mode }`. A declared directory ships even if nothing is under it. `mode` defaults to `0755`. |
 | `install-location` | yes | Absolute path the payload installs under (e.g. `/usr/local`). Must start with `/`, or the build fails. |
 | `enable-user-home` | no | `false` by default. When `true`, allows the sudo-free `CurrentUserHomeDirectory` install described above. |
+| `scripts` | no | Directory of install scripts, relative to the config file. See [Install scripts](#install-scripts-scripts). |
 
 ```toml
 [package]
@@ -142,9 +174,6 @@ tool notes, and what Gatekeeper actually does with the result.
 
 These are deliberate scope decisions, not defects:
 
-- **No install scripts.** There are no preinstall or postinstall hooks — the
-  package is payload-only and declares that it runs no scripts. If your install
-  needs to run code, this format won't do it.
 - **Single component, non-relocatable.** One payload, one fixed install
   location. No multi-component choices, no user-relocatable install path.
 - **No uninstaller.** macOS has no native uninstall for a `.pkg`, and embala
